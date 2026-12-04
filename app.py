@@ -63,6 +63,16 @@ st.markdown("""
         margin: 25px 0 10px 0;
         box-shadow: 0 4px 15px rgba(0,0,0,0.05);
     }
+
+    /* Pie de página */
+    .pie-pagina {
+        text-align: center;
+        color: #4e6b54;
+        font-size: 13px;
+        margin-top: 30px;
+        padding-top: 12px;
+        border-top: 2px dashed #81c784;
+    }
     
     /* Decoraciones adicionales */
     hr {
@@ -89,8 +99,10 @@ model, scaler, recomendaciones = load_assets()
 def remove_background_grabcut(img_pil):
     """
     Quita el fondo con GrabCut y lo reemplaza por blanco.
-    Devuelve la imagen en 256x256 (BGR). Para el modelo se reduce
-    después a 128x128 (igual que en el entrenamiento).
+    Devuelve una tupla: (imagen 256x256 en BGR, segmentacion_ok).
+    segmentacion_ok es False cuando GrabCut dejó casi toda la imagen en blanco
+    (por ejemplo, si la hoja llena el cuadro). En ese caso se devuelve la foto
+    completa para no analizar una imagen vacía.
     """
     img = np.array(img_pil.convert("RGB"))
     img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
@@ -119,9 +131,15 @@ def remove_background_grabcut(img_pil):
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     mask_final = cv2.morphologyEx(mask_final, cv2.MORPH_CLOSE, kernel)
 
+    # RED DE SEGURIDAD: si la máscara cubre menos del 5% de la imagen,
+    # GrabCut falló. Se usa la foto completa en lugar de una imagen en blanco.
+    fraccion_hoja = np.count_nonzero(mask_final) / mask_final.size
+    if fraccion_hoja < 0.05:
+        return img.astype('uint8'), False
+
     background_white = np.ones_like(img) * 255
     result = np.where(mask_final[:, :, None] == 255, img, background_white)
-    return result.astype('uint8')  # 256x256, sin reducir
+    return result.astype('uint8'), True  # 256x256, sin reducir
 
 def extract_features_streamlit(img_segmented):
     # Características de color: promedio y desviación en RGB (la imagen está en BGR)
@@ -173,7 +191,8 @@ st.markdown("""
 mostrar_segmentacion = st.sidebar.checkbox("🔍 Mostrar proceso de segmentación", value=False)
 
 # --- ADQUISICIÓN DE LA IMAGEN (después del título) ---
-# 1) Primero: cargar un archivo (no pide ningún permiso)
+# 1) Primero: cargar un archivo. En el celular este botón también ofrece
+#    "Tomar foto", que usa la cámara nativa del teléfono (incluida la trasera).
 st.markdown("### 📁 Importar Archivo")
 archivo_subido = st.file_uploader(
     "Selecciona una imagen de hoja de guayaba (JPG, PNG, JPEG)",
@@ -181,8 +200,8 @@ archivo_subido = st.file_uploader(
 )
 
 # 2) Después: la cámara, SOLO si el usuario activa el interruptor.
-# Como el widget de cámara no se dibuja hasta entonces, el navegador
-# no pide permiso al abrir la página y no hace falta recargar nada.
+# Como el widget no se dibuja hasta entonces, el navegador no pide permiso
+# al abrir la página y no hace falta recargar nada.
 usar_camara = st.toggle("📷 Prefiero tomar una foto con la cámara")
 
 foto_camara = None
@@ -203,8 +222,15 @@ if uploaded_file is not None:
     # La segmentación se ejecuta SIEMPRE por dentro (el modelo la necesita),
     # aunque no se muestre en pantalla.
     with st.spinner("🌿 Analizando la hoja..."):
-        img_seg_grande = remove_background_grabcut(img_original)   # 256x256 (para mostrar)
-        img_seg = cv2.resize(img_seg_grande, (128, 128))           # 128x128 (para el modelo)
+        img_seg_grande, segmentacion_ok = remove_background_grabcut(img_original)  # 256x256 (para mostrar)
+        img_seg = cv2.resize(img_seg_grande, (128, 128))                           # 128x128 (para el modelo)
+
+    # Si GrabCut no pudo separar la hoja, se avisa al usuario
+    if not segmentacion_ok:
+        st.warning(
+            "⚠️ No fue posible separar la hoja del fondo en esta foto, por lo que se analizó la imagen completa. "
+            "Para un mejor resultado, intenta con una foto donde se vea la hoja entera sobre un fondo más simple."
+        )
 
     if mostrar_segmentacion:
         # Vista opcional: imagen original junto a la hoja segmentada
@@ -213,7 +239,8 @@ if uploaded_file is not None:
             st.markdown('<p style="color:#2e7d32;font-weight:bold;">📍 Imagen Original</p>', unsafe_allow_html=True)
             st.image(img_original, use_container_width=True)
         with col2:
-            st.markdown('<p style="color:#2e7d32;font-weight:bold;">✨ Hoja Segmentada (GrabCut)</p>', unsafe_allow_html=True)
+            titulo_seg = "✨ Hoja Segmentada (GrabCut)" if segmentacion_ok else "🖼️ Imagen analizada (sin segmentar)"
+            st.markdown(f'<p style="color:#2e7d32;font-weight:bold;">{titulo_seg}</p>', unsafe_allow_html=True)
             st.image(cv2.cvtColor(img_seg_grande, cv2.COLOR_BGR2RGB), use_container_width=True)
     else:
         # Vista normal: solo la imagen original, sin mostrar el procesamiento
@@ -293,3 +320,10 @@ if uploaded_file is not None:
         """, unsafe_allow_html=True)
     else:
         st.error("⚠️ Los recursos del motor de diagnóstico por IA no están disponibles.")
+
+# --- PIE DE PÁGINA (siempre visible, al final de la app) ---
+st.markdown("""
+    <div class="pie-pagina">
+        🌱 Proyecto de inteligencia artificial hecho con fines educativos.
+    </div>
+""", unsafe_allow_html=True)
