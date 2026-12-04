@@ -6,7 +6,7 @@ import os
 import json
 import joblib
 from skimage.feature import graycomatrix, graycoprops
-from PIL import Image
+from PIL import Image, ImageOps
 
 st.set_page_config(
     page_title="Monitoreo Agrícola Inteligente - Guayaba Pro",
@@ -106,6 +106,30 @@ def load_assets():
         return None, None, None
 
 model, scaler, recomendaciones = load_assets()
+
+def cargar_imagen(archivo):
+    """
+    NUEVO: abre la imagen de forma segura.
+    - Corrige la orientación (las fotos del celular traen una etiqueta EXIF de giro).
+    - Convierte a RGB.
+    - Reduce las fotos muy grandes (máx. 1600 px) para que el análisis sea rápido.
+    Devuelve la imagen, o None si no se pudo abrir.
+    """
+    try:
+        img = Image.open(archivo)
+        img = ImageOps.exif_transpose(img)   # endereza la foto según el EXIF
+        img = img.convert("RGB")
+        img.thumbnail((1600, 1600))          # solo reduce, nunca agranda
+        return img
+    except Exception as e:
+        st.error(f"⚠️ No se pudo abrir la imagen. Intenta con otra foto en formato JPG o PNG. ({e})")
+        return None
+
+def firma_archivo(archivo):
+    """NUEVO: identifica un archivo por nombre y tamaño para detectar si cambió."""
+    if archivo is None:
+        return None
+    return (archivo.name, archivo.size)
 
 def mostrar_imagen_nitida(img, ancho_max=480):
     """
@@ -212,7 +236,7 @@ mostrar_segmentacion = st.sidebar.checkbox("🔍 Mostrar proceso de segmentació
 
 # --- ADQUISICIÓN DE LA IMAGEN (después del título) ---
 # 1) Primero: cargar un archivo. En el celular este botón también ofrece
-#    "Tomar foto", que usa la cámara nativa del teléfono (incluida la trasera).
+#    "Cámara", que usa la cámara nativa del teléfono (incluida la trasera).
 st.markdown("### 📁 Importar Archivo")
 archivo_subido = st.file_uploader(
     "Selecciona una imagen de hoja de guayaba (JPG, PNG, JPEG)",
@@ -229,15 +253,39 @@ if usar_camara:
     st.markdown("### 📸 Captura en Vivo")
     foto_camara = st.camera_input("Alinea la hoja en el centro de la pantalla", key="camera")
 
-# Si el usuario tomó una foto con la cámara se usa esa; si no, el archivo subido
-uploaded_file = foto_camara if foto_camara is not None else archivo_subido
+# --- NUEVO: ELEGIR LA IMAGEN MÁS RECIENTE ---
+# Antes la foto de la cámara en vivo tenía prioridad y la app ignoraba lo que se
+# subía después con el botón Upload. Ahora se compara con lo que había en la
+# ejecución anterior y se usa la imagen que cambió (la más reciente).
+firmas_actuales = {"archivo": firma_archivo(archivo_subido), "camara": firma_archivo(foto_camara)}
+firmas_previas = st.session_state.get("firmas_previas", {"archivo": None, "camara": None})
+
+if firmas_actuales["camara"] is not None and firmas_actuales["camara"] != firmas_previas["camara"]:
+    fuente = "camara"            # se acaba de tomar una foto nueva con la cámara en vivo
+elif firmas_actuales["archivo"] is not None and firmas_actuales["archivo"] != firmas_previas["archivo"]:
+    fuente = "archivo"           # se acaba de subir un archivo nuevo (o foto desde Upload)
+else:
+    fuente = st.session_state.get("fuente_imagen")  # no hubo cambios: se mantiene la anterior
+
+# Si la fuente recordada ya no tiene imagen, se usa la que exista
+if fuente == "camara" and foto_camara is None:
+    fuente = "archivo" if archivo_subido is not None else None
+if fuente == "archivo" and archivo_subido is None:
+    fuente = "camara" if foto_camara is not None else None
+
+st.session_state["firmas_previas"] = firmas_actuales
+st.session_state["fuente_imagen"] = fuente
+
+uploaded_file = foto_camara if fuente == "camara" else (archivo_subido if fuente == "archivo" else None)
 
 if uploaded_file is None:
     # Mensaje de ayuda mientras no haya ninguna imagen
     st.info("👆 Sube una foto de la hoja o activa la cámara para comenzar el análisis.")
 
-if uploaded_file is not None:
-    img_original = Image.open(uploaded_file)
+# NUEVO: la imagen se abre con la función segura (orientación corregida y tamaño controlado)
+img_original = cargar_imagen(uploaded_file) if uploaded_file is not None else None
+
+if img_original is not None:
 
     # La segmentación se ejecuta SIEMPRE por dentro (el modelo la necesita),
     # aunque no se muestre en pantalla.
@@ -338,14 +386,3 @@ if uploaded_file is not None:
                     <strong>consultar con un ingeniero agrónomo o un técnico agrícola</strong>.
                     Ellos pueden revisar tus plantas en persona y confirmar qué enfermedad tienen y cuál es el mejor tratamiento.
                 </span>
-            </div>
-        """, unsafe_allow_html=True)
-    else:
-        st.error("⚠️ Los recursos del motor de diagnóstico por IA no están disponibles.")
-
-# --- PIE DE PÁGINA (siempre visible, al final de la app) ---
-st.markdown("""
-    <div class="pie-pagina">
-        🌱 Proyecto de inteligencia artificial hecho con fines educativos.
-    </div>
-""", unsafe_allow_html=True)
