@@ -63,6 +63,7 @@ st.markdown("""
 
 @st.cache_resource
 def load_assets():
+    # Carga el modelo SVM, el escalador y las recomendaciones una sola vez
     try:
         model = joblib.load('modelo_svm.pkl')
         scaler = joblib.load('scaler.pkl')
@@ -75,8 +76,13 @@ def load_assets():
 
 model, scaler, recomendaciones = load_assets()
 
-def remove_background_grabcut(img_pil, target_size=(128, 128)):
-    img = np.array(img_pil)
+def remove_background_grabcut(img_pil):
+    """
+    Quita el fondo con GrabCut y lo reemplaza por blanco.
+    Devuelve la imagen en 256x256 (BGR). Esta versión grande se usa
+    para MOSTRAR en pantalla; para el modelo se reduce a 128x128 aparte.
+    """
+    img = np.array(img_pil.convert("RGB"))
     img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
     img = cv2.resize(img, (256, 256))
 
@@ -97,7 +103,7 @@ def remove_background_grabcut(img_pil, target_size=(128, 128)):
     try:
         cv2.grabCut(img, mask_gc, rect, bgdModel, fgdModel, 3, cv2.GC_INIT_WITH_RECT)
         mask_final = np.where((mask_gc == cv2.GC_FGD) | (mask_gc == cv2.GC_PR_FGD), 255, 0).astype('uint8')
-    except:
+    except Exception:
         mask_final = mask_hsv
 
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
@@ -105,10 +111,10 @@ def remove_background_grabcut(img_pil, target_size=(128, 128)):
 
     background_white = np.ones_like(img) * 255
     result = np.where(mask_final[:, :, None] == 255, img, background_white)
-    result_resized = cv2.resize(result, target_size)
-    return result_resized
+    return result.astype('uint8')  # 256x256, sin reducir
 
 def extract_features_streamlit(img_segmented):
+    # Características de color: promedio y desviación en RGB (la imagen está en BGR)
     mean_r = np.mean(img_segmented[:,:,2])
     std_r = np.std(img_segmented[:,:,2])
     mean_g = np.mean(img_segmented[:,:,1])
@@ -116,6 +122,7 @@ def extract_features_streamlit(img_segmented):
     mean_b = np.mean(img_segmented[:,:,0])
     std_b = np.std(img_segmented[:,:,0])
 
+    # Características de color en espacio HSV
     hsv = cv2.cvtColor(img_segmented, cv2.COLOR_BGR2HSV)
     mean_h = np.mean(hsv[:,:,0])
     std_h = np.std(hsv[:,:,0])
@@ -124,6 +131,7 @@ def extract_features_streamlit(img_segmented):
     mean_v = np.mean(hsv[:,:,2])
     std_v = np.std(hsv[:,:,2])
 
+    # Características de textura con matriz GLCM
     gray = cv2.cvtColor(img_segmented, cv2.COLOR_BGR2GRAY)
     glcm = graycomatrix(gray, distances=[1], angles=[0, np.pi/4, np.pi/2, 3*np.pi/4], levels=256, symmetric=True, normed=True)
 
@@ -156,6 +164,13 @@ opcion = st.sidebar.radio(
     ("📷 Cámara del Dispositivo", "📁 Cargar Archivo")
 )
 
+# NUEVO: permite comparar el diagnóstico con y sin segmentación.
+# La opción "con segmentación" es la que coincide con el entrenamiento del modelo.
+modo_proc = st.sidebar.radio(
+    "🧪 Preprocesado de la imagen:",
+    ("Con segmentación (igual que el entrenamiento)", "Sin segmentar (solo redimensionar)")
+)
+
 uploaded_file = None
 
 if opcion == "📷 Cámara del Dispositivo":
@@ -183,19 +198,33 @@ if uploaded_file is not None:
         st.markdown('<p style="color:#2e7d32;font-weight:bold;">📍 Imagen Original</p>', unsafe_allow_html=True)
         st.image(img_original, use_container_width=True)
 
-    with st.spinner("🌿 Extrayendo la hoja mediante GrabCut..."):
-        img_seg = remove_background_grabcut(img_original)
-        img_seg_rgb = cv2.cvtColor(img_seg, cv2.COLOR_BGR2RGB)
+    if modo_proc.startswith("Con segmentación"):
+        with st.spinner("🌿 Extrayendo la hoja mediante GrabCut..."):
+            # Versión grande (256x256): solo para mostrar, se ve más nítida
+            img_seg_grande = remove_background_grabcut(img_original)
+            # Versión 128x128: la misma que usaba el modelo al entrenar
+            img_seg = cv2.resize(img_seg_grande, (128, 128))
+            img_mostrar = cv2.cvtColor(img_seg_grande, cv2.COLOR_BGR2RGB)
+        titulo_col2 = "✨ Hoja Segmentada (GrabCut)"
+    else:
+        # Sin segmentar: solo se pasa a BGR y se reduce a 128x128
+        img_bgr = cv2.cvtColor(np.array(img_original.convert("RGB")), cv2.COLOR_RGB2BGR)
+        img_seg = cv2.resize(img_bgr, (128, 128))
+        img_mostrar = cv2.cvtColor(cv2.resize(img_bgr, (256, 256)), cv2.COLOR_BGR2RGB)
+        titulo_col2 = "🖼️ Imagen sin segmentar"
 
     with col2:
-        st.markdown('<p style="color:#2e7d32;font-weight:bold;">✨ Hoja Segmentada (GrabCut)</p>', unsafe_allow_html=True)
-        st.image(img_seg_rgb, use_container_width=True)
+        st.markdown(f'<p style="color:#2e7d32;font-weight:bold;">{titulo_col2}</p>', unsafe_allow_html=True)
+        st.image(img_mostrar, use_container_width=True)
 
     if model is not None and scaler is not None:
+        # Las características siempre se calculan sobre la imagen de 128x128
         feats = extract_features_streamlit(img_seg)
         feats_scaled = scaler.transform([feats])
         prediction = model.predict(feats_scaled)[0]
 
+        # OJO: caterpillar_damage y spiraling_whitefly apuntan a Guava_Scab (roña).
+        # Si tu recomendaciones.json tiene claves propias para ellos, cámbialas aquí.
         mapping = {
             "healthy": "Guava_Healthy",
             "anthracnose": "Guava_Anthracnose",
