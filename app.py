@@ -21,6 +21,17 @@ st.markdown("""
     .stApp {
         background: linear-gradient(135deg, #eef5f0 0%, #d5e8db 100%);
     }
+
+    /* Respaldo para modo oscuro: títulos siempre en verde oscuro legible */
+    .stApp h1, .stApp h2, .stApp h3 {
+        color: #1b5e20;
+    }
+
+    /* Centra las imágenes y evita que se estiren más de lo necesario */
+    div[data-testid="stImage"] {
+        display: flex;
+        justify-content: center;
+    }
     
     /* Tarjetas y contenedores con diseño orgánico */
     div.stButton > button:first-child {
@@ -95,6 +106,15 @@ def load_assets():
         return None, None, None
 
 model, scaler, recomendaciones = load_assets()
+
+def mostrar_imagen_nitida(img, ancho_max=480):
+    """
+    Muestra una imagen sin estirarla más allá de su tamaño real.
+    Si la foto es pequeña se queda pequeña pero nítida; si es muy grande
+    se reduce hasta 'ancho_max' píxeles (el navegador la ajusta bien al reducir).
+    """
+    ancho = min(img.width, ancho_max)
+    st.image(img, width=ancho)
 
 def remove_background_grabcut(img_pil):
     """
@@ -237,15 +257,17 @@ if uploaded_file is not None:
         col1, col2 = st.columns(2)
         with col1:
             st.markdown('<p style="color:#2e7d32;font-weight:bold;">📍 Imagen Original</p>', unsafe_allow_html=True)
-            st.image(img_original, use_container_width=True)
+            mostrar_imagen_nitida(img_original, ancho_max=340)
         with col2:
             titulo_seg = "✨ Hoja Segmentada (GrabCut)" if segmentacion_ok else "🖼️ Imagen analizada (sin segmentar)"
             st.markdown(f'<p style="color:#2e7d32;font-weight:bold;">{titulo_seg}</p>', unsafe_allow_html=True)
-            st.image(cv2.cvtColor(img_seg_grande, cv2.COLOR_BGR2RGB), use_container_width=True)
+            # La imagen segmentada mide 256 px; se muestra a ese tamaño para que no se pixele
+            st.image(cv2.cvtColor(img_seg_grande, cv2.COLOR_BGR2RGB), width=256)
     else:
-        # Vista normal: solo la imagen original, sin mostrar el procesamiento
+        # Vista normal: solo la imagen original, sin mostrar el procesamiento,
+        # con su tamaño real (máx. 480 px) para que se vea clara y no estirada
         st.markdown('<p style="color:#2e7d32;font-weight:bold;">📍 Imagen Analizada</p>', unsafe_allow_html=True)
-        st.image(img_original, use_container_width=True)
+        mostrar_imagen_nitida(img_original, ancho_max=480)
 
     if model is not None and scaler is not None:
         # Las características siempre se calculan sobre la imagen de 128x128
