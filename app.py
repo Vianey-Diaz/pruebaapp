@@ -386,3 +386,15 @@ if img_original is not None:
                     <strong>consultar con un ingeniero agrónomo o un técnico agrícola</strong>.
                     Ellos pueden revisar tus plantas en persona y confirmar qué enfermedad tienen y cuál es el mejor tratamiento.
                 </span>
+            </div>
+        """, unsafe_allow_html=True)
+    else:
+        st.error("⚠️ Los recursos del motor de diagnóstico por IA no están disponibles.")
+
+# --- PIE DE PÁGINA (siempre visible, al final de la app) ---
+st.markdown("""
+    <div class="pie-pagina">
+        🌱 Proyecto de inteligencia artificial hecho con fines educativos.
+    </div>
+""", unsafe_allow_html=True)
+                
