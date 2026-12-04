@@ -79,8 +79,8 @@ model, scaler, recomendaciones = load_assets()
 def remove_background_grabcut(img_pil):
     """
     Quita el fondo con GrabCut y lo reemplaza por blanco.
-    Devuelve la imagen en 256x256 (BGR). Esta versión grande se usa
-    para MOSTRAR en pantalla; para el modelo se reduce a 128x128 aparte.
+    Devuelve la imagen en 256x256 (BGR). Para el modelo se reduce
+    después a 128x128 (igual que en el entrenamiento).
     """
     img = np.array(img_pil.convert("RGB"))
     img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
@@ -164,12 +164,8 @@ opcion = st.sidebar.radio(
     ("📷 Cámara del Dispositivo", "📁 Cargar Archivo")
 )
 
-# NUEVO: permite comparar el diagnóstico con y sin segmentación.
-# La opción "con segmentación" es la que coincide con el entrenamiento del modelo.
-modo_proc = st.sidebar.radio(
-    "🧪 Preprocesado de la imagen:",
-    ("Con segmentación (igual que el entrenamiento)", "Sin segmentar (solo redimensionar)")
-)
+# Interruptor opcional: por defecto la segmentación NO se muestra en pantalla
+mostrar_segmentacion = st.sidebar.checkbox("🔍 Mostrar proceso de segmentación", value=False)
 
 uploaded_file = None
 
@@ -193,29 +189,25 @@ else:
 if uploaded_file is not None:
     img_original = Image.open(uploaded_file)
 
-    col1, col2 = st.columns(2)
-    with col1:
-        st.markdown('<p style="color:#2e7d32;font-weight:bold;">📍 Imagen Original</p>', unsafe_allow_html=True)
-        st.image(img_original, use_container_width=True)
+    # La segmentación se ejecuta SIEMPRE por dentro (el modelo la necesita),
+    # aunque no se muestre en pantalla.
+    with st.spinner("🌿 Analizando la hoja..."):
+        img_seg_grande = remove_background_grabcut(img_original)   # 256x256 (para mostrar)
+        img_seg = cv2.resize(img_seg_grande, (128, 128))           # 128x128 (para el modelo)
 
-    if modo_proc.startswith("Con segmentación"):
-        with st.spinner("🌿 Extrayendo la hoja mediante GrabCut..."):
-            # Versión grande (256x256): solo para mostrar, se ve más nítida
-            img_seg_grande = remove_background_grabcut(img_original)
-            # Versión 128x128: la misma que usaba el modelo al entrenar
-            img_seg = cv2.resize(img_seg_grande, (128, 128))
-            img_mostrar = cv2.cvtColor(img_seg_grande, cv2.COLOR_BGR2RGB)
-        titulo_col2 = "✨ Hoja Segmentada (GrabCut)"
+    if mostrar_segmentacion:
+        # Vista opcional: imagen original junto a la hoja segmentada
+        col1, col2 = st.columns(2)
+        with col1:
+            st.markdown('<p style="color:#2e7d32;font-weight:bold;">📍 Imagen Original</p>', unsafe_allow_html=True)
+            st.image(img_original, use_container_width=True)
+        with col2:
+            st.markdown('<p style="color:#2e7d32;font-weight:bold;">✨ Hoja Segmentada (GrabCut)</p>', unsafe_allow_html=True)
+            st.image(cv2.cvtColor(img_seg_grande, cv2.COLOR_BGR2RGB), use_container_width=True)
     else:
-        # Sin segmentar: solo se pasa a BGR y se reduce a 128x128
-        img_bgr = cv2.cvtColor(np.array(img_original.convert("RGB")), cv2.COLOR_RGB2BGR)
-        img_seg = cv2.resize(img_bgr, (128, 128))
-        img_mostrar = cv2.cvtColor(cv2.resize(img_bgr, (256, 256)), cv2.COLOR_BGR2RGB)
-        titulo_col2 = "🖼️ Imagen sin segmentar"
-
-    with col2:
-        st.markdown(f'<p style="color:#2e7d32;font-weight:bold;">{titulo_col2}</p>', unsafe_allow_html=True)
-        st.image(img_mostrar, use_container_width=True)
+        # Vista normal: solo la imagen original, sin mostrar el procesamiento
+        st.markdown('<p style="color:#2e7d32;font-weight:bold;">📍 Imagen Analizada</p>', unsafe_allow_html=True)
+        st.image(img_original, use_container_width=True)
 
     if model is not None and scaler is not None:
         # Las características siempre se calculan sobre la imagen de 128x128
@@ -247,6 +239,14 @@ if uploaded_file is not None:
                 <p style="margin: 5px 0 0 0; font-weight: bold; color: #2e7d32;">Tipo de Condición: {info['tipo']}</p>
             </div>
         """, unsafe_allow_html=True)
+
+        # NUEVO: nota aclaratoria para evitar confundir roya roja con roña (sarna)
+        if rec_key == "Guava_Red_Rust":
+            st.info(
+                "ℹ️ La roya roja también se conoce como **mancha algal**. "
+                "La causa un alga parásita (*Cephaleuros virescens*) y **no es lo mismo que la roña (sarna)**, "
+                "que es otra enfermedad con lesiones rugosas y levantadas."
+            )
 
         # Recomendaciones Agronómicas
         st.markdown('<h3 class="nature-header">📋 Prescripción de Mitigación Agrícola</h3>', unsafe_allow_html=True)
