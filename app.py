@@ -53,6 +53,16 @@ st.markdown("""
         font-weight: bold;
         text-shadow: 1px 1px 2px rgba(0,0,0,0.1);
     }
+
+    /* Aviso final de responsabilidad, en lenguaje sencillo */
+    .aviso-final {
+        background-color: rgba(255, 255, 255, 0.9);
+        border-left: 6px solid #8d6e63;
+        border-radius: 12px;
+        padding: 20px;
+        margin: 25px 0 10px 0;
+        box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+    }
     
     /* Decoraciones adicionales */
     hr {
@@ -158,33 +168,34 @@ st.markdown("""
     </div>
 """, unsafe_allow_html=True)
 
-# --- PANEL DE SELECCIÓN DE CAPTURA Y CÁMARA ---
-opcion = st.sidebar.radio(
-    "⚙️ Método de Adquisición:", 
-    ("📷 Cámara del Dispositivo", "📁 Cargar Archivo")
-)
-
-# Interruptor opcional: por defecto la segmentación NO se muestra en pantalla
+# --- MENÚ LATERAL: opciones avanzadas ---
+# Por defecto la segmentación NO se muestra en pantalla
 mostrar_segmentacion = st.sidebar.checkbox("🔍 Mostrar proceso de segmentación", value=False)
 
-uploaded_file = None
+# --- ADQUISICIÓN DE LA IMAGEN (después del título) ---
+# 1) Primero: cargar un archivo (no pide ningún permiso)
+st.markdown("### 📁 Importar Archivo")
+archivo_subido = st.file_uploader(
+    "Selecciona una imagen de hoja de guayaba (JPG, PNG, JPEG)",
+    type=["jpg", "png", "jpeg"]
+)
 
-if opcion == "📷 Cámara del Dispositivo":
-    # Habilitar opción para alternar entre cámara trasera ("environment") y frontal ("user")
-    dispositivo = st.sidebar.radio(
-        "📸 Seleccionar Lente de Cámara:",
-        ("Trasera (Recomendada para campo)", "Frontal (Selfies/Pruebas)")
-    )
-    
-    # Mapeo a parámetros nativos soportados de forma estándar
-    facing_mode = "environment" if "Trasera" in dispositivo else "user"
-    
+# 2) Después: la cámara, SOLO si el usuario activa el interruptor.
+# Como el widget de cámara no se dibuja hasta entonces, el navegador
+# no pide permiso al abrir la página y no hace falta recargar nada.
+usar_camara = st.toggle("📷 Prefiero tomar una foto con la cámara")
+
+foto_camara = None
+if usar_camara:
     st.markdown("### 📸 Captura en Vivo")
-    uploaded_file = st.camera_input("Alinea la hoja en el centro de la pantalla", key="camera", disabled=False)
+    foto_camara = st.camera_input("Alinea la hoja en el centro de la pantalla", key="camera")
 
-else:
-    st.markdown("### 📁 Importar Archivo")
-    uploaded_file = st.file_uploader("Selecciona una imagen de hoja de guayaba (JPG, PNG, JPEG)", type=["jpg", "png", "jpeg"])
+# Si el usuario tomó una foto con la cámara se usa esa; si no, el archivo subido
+uploaded_file = foto_camara if foto_camara is not None else archivo_subido
+
+if uploaded_file is None:
+    # Mensaje de ayuda mientras no haya ninguna imagen
+    st.info("👆 Sube una foto de la hoja o activa la cámara para comenzar el análisis.")
 
 if uploaded_file is not None:
     img_original = Image.open(uploaded_file)
@@ -240,7 +251,7 @@ if uploaded_file is not None:
             </div>
         """, unsafe_allow_html=True)
 
-        # NUEVO: nota aclaratoria para evitar confundir roya roja con roña (sarna)
+        # Nota aclaratoria para evitar confundir roya roja con roña (sarna)
         if rec_key == "Guava_Red_Rust":
             st.info(
                 "ℹ️ La roya roja también se conoce como **mancha algal**. "
@@ -263,6 +274,21 @@ if uploaded_file is not None:
             <div class="nature-card">
                 <strong style="color:#1b5e20;">🛡️ 3. Control Químico Responsable:</strong><br>
                 <span style="color:#333;">{info['control_quimico']}</span>
+            </div>
+        """, unsafe_allow_html=True)
+
+        # --- AVISO FINAL EN LENGUAJE SENCILLO ---
+        st.markdown("""
+            <div class="aviso-final">
+                <strong style="color:#5d4037;">🩺 Importante: esto es una ayuda, no un diagnóstico oficial</strong><br>
+                <span style="color:#333;">
+                    Este resultado lo genera un programa de inteligencia artificial que aprendió a reconocer
+                    enfermedades comparando muchas fotos de hojas de guayaba. Puede equivocarse, sobre todo si la foto
+                    sale borrosa, con poca luz, o si la hoja tiene más de un problema a la vez.<br><br>
+                    Antes de aplicar cualquier producto o tomar una decisión en tu cultivo, te recomendamos
+                    <strong>consultar con un ingeniero agrónomo o un técnico agrícola</strong>.
+                    Ellos pueden revisar tus plantas en persona y confirmar qué enfermedad tienen y cuál es el mejor tratamiento.
+                </span>
             </div>
         """, unsafe_allow_html=True)
     else:
