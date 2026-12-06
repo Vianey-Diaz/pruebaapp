@@ -1,7 +1,12 @@
-streamlit
-opencv-python-headless
-numpy
-scikit-image
-scikit-learn
-joblib
-Pillow
+# requirements.txt
+# Librerías para la versión con el modelo ConvNeXt de Hugging Face.
+# Los rangos de versión evitan que una actualización futura rompa la app.
+streamlit>=1.36,<2
+Pillow>=10.0
+numpy>=1.26
+opencv-python-headless>=4.9
+torch>=2.2,<3
+torchvision>=0.17,<1
+timm>=1.0.0,<2
+huggingface-hub>=0.23
+safetensors>=0.4
