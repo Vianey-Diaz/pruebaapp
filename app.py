@@ -621,8 +621,6 @@ else:
             else:
                 recommendation = get_recommendation("Healthy", recommendations)
 
-            st.markdown("---")
-
             if decision["status"] == "uncertain":
                 headline = "Tu hoja presenta señales que necesitan una revisión más detallada"
             elif decision["status"] == "secondary_candidate":
